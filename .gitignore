@@ -19,3 +19,6 @@ data/stress/
 # deployment outputs (contain secrets / build artefacts)
 deploy/appsettings.json
 deploy/claimsense-app.zip
+
+backups/
+backup-*.sql
