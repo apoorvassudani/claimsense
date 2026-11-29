@@ -20,10 +20,23 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener("claimsense:signed-out", out);
   }, []);
 
+  // Returns { challenge } when an emailed code is needed (reviewers and admins), otherwise signs in.
   const login = useCallback(async (username, password) => {
     const r = await api.login(username, password);
+    if (r.two_factor_required) return { challenge: r };
     auth.set(r.access_token);
     setUser(r.user);
+    return {};
+  }, []);
+
+  const verifyCode = useCallback(async (challengeId, code) => {
+    const r = await api.verifyCode(challengeId, code);
+    auth.set(r.access_token);
+    setUser(r.user);
+  }, []);
+
+  const changePassword = useCallback(async (current, next) => {
+    setUser(await api.changePassword(current, next));
   }, []);
 
   const logout = useCallback(() => {
@@ -34,11 +47,12 @@ export function AuthProvider({ children }) {
   const can = useCallback((what) => {
     if (!user) return false;
     if (user.role === "ADMIN") return true;
+    if (what === "admin") return false;
     if (what === "decide" || what === "graph" || what === "monitor") return user.role === "REVIEWER";
     return true;
   }, [user]);
 
-  return <Ctx.Provider value={{ user, checking, login, logout, can }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ user, checking, login, verifyCode, changePassword, logout, can }}>{children}</Ctx.Provider>;
 }
 
 export const useAuth = () => useContext(Ctx);

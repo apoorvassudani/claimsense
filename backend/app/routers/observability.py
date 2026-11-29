@@ -19,28 +19,59 @@ def p95(values: list[int]) -> int | None:
     return s[max(0, int(round(0.95 * len(s) + 0.5)) - 1)]  # nearest-rank
 
 
-@router.get("/runs", response_model=list[RunOut])
-def list_runs(status: str | None = None, model: str | None = None, hours: int | None = None,
-              claim_id: int | None = None, limit: int = 50, db: Session = Depends(get_db)):
-    q = select(AIRun).order_by(AIRun.created_at.desc()).limit(min(limit, 500))
-    if claim_id:
-        q = q.where(AIRun.claim_id == claim_id)
-    if status:
-        q = q.where(AIRun.status == status)
+OFFLINE = "mock%"  # the offline extractor used for seeding and tests
+
+
+def _has_live_runs(db: Session) -> bool:
+    return db.scalar(select(AIRun.run_id).where(AIRun.model_id.not_like(OFFLINE)).limit(1)) is not None
+
+
+def _offline_excluded(db: Session, exclude_offline: str) -> bool:
+    """auto = hide offline/seed runs whenever real model runs exist, so metrics show real AI numbers."""
+    if exclude_offline in ("1", "true", "yes"):
+        return True
+    if exclude_offline in ("0", "false", "no"):
+        return False
+    return _has_live_runs(db)
+
+
+def _scoped(q, db: Session, model: str | None, hours: int | None, task: str | None, exclude_offline: str):
     if model:
         q = q.where(AIRun.model_id == model)
     if hours:
         q = q.where(AIRun.created_at >= datetime.now(timezone.utc) - timedelta(hours=hours))
+    if task:
+        q = q.where(AIRun.task == task)
+    if _offline_excluded(db, exclude_offline):
+        q = q.where(AIRun.model_id.not_like(OFFLINE))
+    return q
+
+
+@router.get("/runs", response_model=list[RunOut])
+def list_runs(status: str | None = None, model: str | None = None, hours: int | None = None,
+              task: str | None = None, exclude_offline: str = "auto", claim_id: int | None = None,
+              limit: int = 50, db: Session = Depends(get_db)):
+    q = select(AIRun).order_by(AIRun.created_at.desc()).limit(min(limit, 500))
+    if claim_id:  # a claim's own runs are always shown in full
+        q = q.where(AIRun.claim_id == claim_id)
+    else:
+        q = _scoped(q, db, model, hours, task, exclude_offline)
+    if status:
+        q = q.where(AIRun.status == status)
     return db.scalars(q).all()
 
 
 @router.get("/metrics")
-def metrics(db: Session = Depends(get_db)):
-    runs = db.scalars(select(AIRun).where(AIRun.status != "RUNNING").order_by(AIRun.created_at.desc())).all()
+def metrics(model: str | None = None, hours: int | None = None, task: str | None = None,
+            exclude_offline: str = "auto", db: Session = Depends(get_db)):
+    """Metrics for the selected scope. Alerts always look at the whole system's latest calls."""
+    base = select(AIRun).where(AIRun.status != "RUNNING").order_by(AIRun.created_at.desc())
+    runs = db.scalars(_scoped(base, db, model, hours, task, exclude_offline)).all()
+    everything = db.scalars(base.limit(10)).all()
     total = len(runs)
     failed = sum(r.status == "FAILED" for r in runs)
     lat = [r.latency_ms for r in runs if r.latency_ms is not None]
-    last10 = runs[:10]
+    last10 = everything
     by_model: dict[str, dict] = {}
     for r in runs:
         m = by_model.setdefault(r.model_id, {"total": 0, "failed": 0})
@@ -64,7 +95,11 @@ def metrics(db: Session = Depends(get_db)):
             "error_rate": round(failed / total, 3) if total else 0.0,
             "p95_latency_ms": p95(lat), "avg_latency_ms": round(sum(lat) / len(lat)) if lat else None,
             "by_model": by_model, "errors_by_type": errors, "alerts": alerts, "feedback": feedback,
-            "slow_call_ms": settings.slow_call_ms}
+            "slow_call_ms": settings.slow_call_ms,
+            "scope": {"model": model, "hours": hours, "task": task,
+                      "offline_excluded": _offline_excluded(db, exclude_offline)},
+            "all_models": sorted(db.scalars(select(AIRun.model_id).distinct())),
+            "has_live_runs": _has_live_runs(db), "simulation": settings.simulate_failure or None}
 
 
 @router.get("/runs/{run_id}")

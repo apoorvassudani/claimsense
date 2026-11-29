@@ -454,6 +454,7 @@ def workload(db, truth: dict) -> list[str]:
 
 # ---------------------------------------------------------------- main
 def main(argv: list[str]) -> None:
+    settings.email_alerts = False  # bulk processing: no alert emails
     offline = "--offline" in argv
     seed = int(argv[argv.index("--seed") + 1]) if "--seed" in argv else STRESS_SEED
     if offline:

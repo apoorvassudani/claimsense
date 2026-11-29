@@ -4,6 +4,7 @@ import { api, useApi } from "../api.js";
 import { CLAIM_TYPES, DOC_TYPES, REQUIRED_DOCS, fmtDate, inr } from "../format.js";
 import { ErrorState, Loading } from "../components/States.jsx";
 import { useClaimsIndex } from "../claimsIndex.jsx";
+import BatchUpload from "../components/BatchUpload.jsx";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const newNumber = () => `CLM-${new Date().getFullYear()}-9${String(Math.floor(Math.random() * 10000)).padStart(4, "0")}`;
@@ -14,6 +15,7 @@ export default function NewClaim() {
   const claimants = useApi(() => api.claimants(), []);
   const policies = useApi(() => api.policies(), []);
   const [step, setStep] = useState(1);
+  const [mode, setMode] = useState("batch");
   const [claim, setClaim] = useState(null);
   const [form, setForm] = useState({
     claim_number: newNumber(), claimant_code: "", policy_number: "", incident_date: "", reported_date: today(),
@@ -165,10 +167,20 @@ export default function NewClaim() {
             <strong>{claim.claim_number}</strong> created for {claim.claimant_name}. A {CLAIM_TYPES[claim.claim_type].toLowerCase()} claim
             needs: {required.map((t) => DOC_TYPES[t]).join(", ")}.
           </p>
+          <div className="segmented" aria-label="Upload mode" style={{ marginBottom: 14 }}>
+            <button type="button" aria-pressed={mode === "batch"} onClick={() => setMode("batch")}>Several files at once</button>
+            <button type="button" aria-pressed={mode === "single"} onClick={() => setMode("single")}>One file at a time</button>
+          </div>
+          {mode === "batch" && (
+            <BatchUpload claimId={claim.claim_id} disabled={step === 3}
+                         onUploaded={(d) => setDocs((x) => [...x, d])} />
+          )}
+          {mode === "single" && <>
           <form className="btn-row" onSubmit={upload} style={{ alignItems: "flex-end" }}>
             <label className="field">
               Document type
               <select value={docType} onChange={(e) => setDocType(e.target.value)}>
+                <option value="AUTO">Detect automatically</option>
                 {Object.entries(DOC_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </label>
@@ -178,13 +190,19 @@ export default function NewClaim() {
             </label>
             <button className="btn" disabled={!file || busy}>{busy && step === 2 ? "Uploading…" : "Upload"}</button>
           </form>
+          </>}
           <p className="small muted" style={{ marginTop: 8 }}>
             For a demo, use the synthetic files in <span className="code">data/sample_documents</span>.
           </p>
 
           {docs.length > 0 && (
             <table className="kv" style={{ marginTop: 16 }}><tbody>
-              {docs.map((d) => <tr key={d.document_id}><td>{DOC_TYPES[d.doc_type]}</td><td>{d.filename}</td></tr>)}
+              {docs.map((d) => (
+                <tr key={d.document_id}>
+                  <td>{DOC_TYPES[d.doc_type]}{d.type_source === "AUTO" && <span className="small muted"> · detected</span>}</td>
+                  <td>{d.filename}</td>
+                </tr>
+              ))}
             </tbody></table>
           )}
 

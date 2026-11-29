@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .db import Base, SessionLocal, engine
 from .observability import log_event, tracer
-from .routers import auth, claims, graph, observability, policy
+from .routers import admin, auth, claims, graph, observability, policy
 from .services import ocr
 from .services.auth import current_user, ensure_demo_users, require_role
 
@@ -15,8 +15,12 @@ from .services.auth import current_user, ensure_demo_users, require_role
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)  # MVP; switch to Alembic migrations later
+    from . import migrations
+    migrations.apply(engine)          # adds new columns to an existing database (no reseed needed)
     with SessionLocal() as db:
         ensure_demo_users(db)
+        from .services import runtime
+        runtime.load(db)              # re-apply a failure simulation an admin left on
     if not settings.auth_secret:
         log_event("auth_secret_missing", warning="AUTH_SECRET not set: sign-ins end whenever the server restarts.")
     log_event("startup", model=settings.model_label)
@@ -46,12 +50,14 @@ async def trace_requests(request: Request, call_next):
 def health():
     return {"status": "ok", "model": settings.model_label,
             "retrieval": "azure_ai_search_hybrid" if settings.search_enabled else "local_keyword",
-            "ocr": ocr.engine_label()}
+            "ocr": ocr.engine_label(), "simulation": settings.simulate_failure or None,
+            "email": settings.email_enabled}
 
 
 # Every API route needs a signed-in user; the fraud graph and monitoring are for reviewers and admins.
 # /health and /auth/login stay public.
 app.include_router(auth.router)
+app.include_router(admin.router)
 app.include_router(claims.router, dependencies=[Depends(current_user)])
 app.include_router(policy.router, dependencies=[Depends(current_user)])
 app.include_router(graph.router, dependencies=[Depends(require_role("REVIEWER"))])

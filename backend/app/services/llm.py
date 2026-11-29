@@ -144,9 +144,10 @@ def complete_json(system_prompt: str, user_prompt: str, document_text: str) -> L
     if sim == "slow":
         time.sleep(settings.slow_call_ms / 1000 + 0.5)
 
+    if sim == "malformed":  # works with the live provider too, so the demo shows a real validation failure
+        return LLMResult(text="{not valid json", model=settings.model_label)
     if settings.llm_provider == "mock":
-        text = "{not valid json" if sim == "malformed" else _mock_extract(document_text)
-        return LLMResult(text=text, model=settings.model_label)
+        return LLMResult(text=_mock_extract(document_text), model=settings.model_label)
 
     url, headers, body = _chat_request(system_prompt, user_prompt)
     return _send_chat(url, headers, body)

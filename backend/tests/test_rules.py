@@ -97,3 +97,14 @@ def test_scanned_name_misread_vs_other_person():
     assert "NAME_MISMATCH" in codes(scan_ctx(claimant_name="Kabir Mehta", _scanned=True))    # another real person
     assert "NAME_MISMATCH" in codes(scan_ctx(claimant_name="Ira Bose", _scanned=True))       # different surname
     assert "NAME_MISMATCH" in codes(scan_ctx(claimant_name="SAHEMA CHOPRA"))                 # text: strict
+
+
+def test_misread_policy_on_someone_elses_document_stays_a_mismatch():
+    """Policy number misread AND a different person's name: the document isn't this claimant's."""
+    c = codes(scan_ctx(policy_number="NW/HLT/2025/002084", claimant_name="Ira Agarwal", _scanned=True))
+    assert {"POLICY_NUMBER_MISMATCH", "NAME_MISMATCH"} <= c and "SCAN_UNCLEAR" not in c
+
+
+def test_misread_policy_with_matching_name_is_still_advisory():
+    c = codes(scan_ctx(policy_number="NW/NTR/2025/000051", claimant_name="Sneha Chopra", _scanned=True))
+    assert "SCAN_UNCLEAR" in c and "POLICY_NUMBER_MISMATCH" not in c

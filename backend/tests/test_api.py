@@ -104,3 +104,16 @@ def test_lists_for_frontend(client):
     assert runs and all(r["claim_id"] == cid for r in runs)
     doc_id = client.get(f"/claims/{cid}").json()["documents"][0]["document_id"]
     assert "Policy Number" in client.get(f"/documents/{doc_id}").json()["text"]
+
+
+def test_policy_must_belong_to_the_claimant(client):
+    """The form only offers the claimant's own policies; the API enforces it for direct calls too."""
+    from app.db import SessionLocal
+    from app.models import Claimant
+    with SessionLocal() as db:
+        db.add(Claimant(claimant_code="C999", full_name="Someone Else", phone="+91 90000 00000", address="Test"))
+        db.commit()
+    r = client.post("/claims", json={"claim_number": "CLM-X1", "policy_number": "POL-M-001", "claimant_code": "C999",
+                                     "claim_type": "MOTOR", "incident_date": "2026-02-10",
+                                     "reported_date": "2026-02-11", "claimed_amount": 1000})
+    assert r.status_code == 422 and "does not belong" in r.json()["detail"]

@@ -32,6 +32,25 @@ class Settings:
     # Password for the three demo accounts (intake01, reviewer01, admin01), created when no users exist.
     demo_password: str = os.getenv("DEMO_PASSWORD", "")
 
+    # Email (Gmail SMTP with an App Password). Without SMTP_USERNAME/SMTP_PASSWORD, no email is sent and
+    # two-factor sign-in is off.
+    smtp_host: str = os.getenv("SMTP_HOST", "smtp.gmail.com")
+    smtp_port: int = int(os.getenv("SMTP_PORT", "587"))
+    smtp_username: str = os.getenv("SMTP_USERNAME", "")
+    smtp_password: str = os.getenv("SMTP_PASSWORD", "")
+    smtp_from_name: str = os.getenv("SMTP_FROM_NAME", "ClaimSense Alerts")
+    smtp_starttls: bool = os.getenv("SMTP_STARTTLS", "1") != "0"   # Gmail needs it; 0 only for local test servers
+    # Public address of the site, for links in emails (e.g. http://claimsense-x.southindia.cloudapp.azure.com)
+    app_base_url: str = os.getenv("APP_BASE_URL", "http://localhost:5173")
+    # Demo accounts get plus-addresses of this inbox: name+reviewer@gmail.com etc.
+    demo_email_base: str = os.getenv("DEMO_EMAIL_BASE", "")
+    # Two-factor sign-in (email code) for reviewers and admins: auto = on when email is configured; on; off
+    two_factor: str = os.getenv("TWO_FACTOR", "auto")
+    # Extra addresses (comma-separated) that receive review and AI-failure alerts
+    alert_emails: str = os.getenv("ALERT_EMAILS", "")
+    # Runtime switch used by bulk jobs (seed, stress test) so they don't send hundreds of alerts
+    email_alerts: bool = os.getenv("EMAIL_ALERTS", "1") != "0"
+
     # OCR for scanned images and scanned PDFs.
     # auto = Document Intelligence if configured, else the Azure OpenAI chat model's vision; or force one:
     # docintel | vision | none
@@ -52,6 +71,15 @@ class Settings:
     otel_console: bool = os.getenv("OTEL_CONSOLE", "0") == "1"
     cors_origins: list[str] = os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
     max_upload_bytes: int = 5 * 1024 * 1024
+
+    @property
+    def email_enabled(self) -> bool:
+        return bool(self.smtp_username and self.smtp_password)
+
+    @property
+    def two_factor_enabled(self) -> bool:
+        mode = self.two_factor.lower()
+        return mode == "on" or (mode == "auto" and self.email_enabled)
 
     @property
     def search_enabled(self) -> bool:

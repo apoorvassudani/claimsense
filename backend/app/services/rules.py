@@ -1,4 +1,10 @@
-"""Deterministic validation & fraud-flag rules. Scores come from these rules, never from the LLM."""
+"""Deterministic validation & fraud-flag rules. Scores come from these rules, never from the LLM.
+
+The logic of each check lives here. Its settings (on/off, severity, thresholds, required documents, points and the
+review threshold) come from the active rule set, which an admin can change on the Rules page (see rule_config.py).
+DEFAULT_SETTINGS are the tuned, evaluated values: rule set v1.
+"""
+import copy
 import difflib
 import re
 from dataclasses import dataclass, field
@@ -21,6 +27,21 @@ REQUIRED_DOCS = {"MOTOR": {"CLAIM_FORM", "INVOICE", "POLICE_REPORT"},
 AMOUNT_TOLERANCE = 0.10
 CLUSTER_WINDOW_DAYS = 30
 _TITLES = {"mr", "mrs", "ms", "dr", "shri", "smt", "kumari", "km"}
+RULE_CODES = [c for c in SEVERITY if c not in ADVISORY]   # the 14 configurable rules
+
+DEFAULT_SETTINGS = {
+    "rules": {code: {"enabled": True, "severity": SEVERITY[code]} for code in RULE_CODES},
+    "params": {"early_claim_days": 30, "late_reporting_days": 30, "amount_tolerance_pct": 10,
+               "cluster_window_days": CLUSTER_WINDOW_DAYS, "cluster_min_others": 2},
+    "required_docs": {k: sorted(v) for k, v in REQUIRED_DOCS.items()},
+    "weights": dict(WEIGHTS),
+    "review_from": 20,
+    "high_from": 40,
+}
+
+
+def default_settings() -> dict:
+    return copy.deepcopy(DEFAULT_SETTINGS)
 DOC_NAMES = {"CLAIM_FORM": "The claim form", "INVOICE": "The invoice", "POLICE_REPORT": "The police report",
              "MEDICAL_BILL": "The hospital bill", "OTHER": "A document"}
 
@@ -107,33 +128,40 @@ def _scan_misread_name(e: dict, ctx: ClaimContext) -> bool:
     return not any(names_match(e["claimant_name"], p) for p in others)
 
 
-def evaluate(ctx: ClaimContext) -> list[RuleHit]:
+def evaluate(ctx: ClaimContext, cfg: dict | None = None) -> list[RuleHit]:
+    cfg = cfg or DEFAULT_SETTINGS
+    rules, prm = cfg["rules"], cfg["params"]
     hits: list[RuleHit] = []
 
     def add(code, msg, ev=None):
-        hits.append(RuleHit(code, SEVERITY[code], msg, ev or {}))
+        if code in ADVISORY:
+            hits.append(RuleHit(code, SEVERITY[code], msg, ev or {}))
+        elif rules.get(code, {}).get("enabled", True):
+            hits.append(RuleHit(code, rules.get(code, {}).get("severity", SEVERITY[code]), msg, ev or {}))
 
+    early, late = prm["early_claim_days"], prm["late_reporting_days"]
     if not (ctx.policy_start <= ctx.incident_date <= ctx.policy_end):
         add("POLICY_PERIOD", "Incident date is outside the policy period.",
             {"incident": str(ctx.incident_date), "start": str(ctx.policy_start), "end": str(ctx.policy_end)})
-    elif (ctx.incident_date - ctx.policy_start).days <= 30:
-        add("EARLY_CLAIM", "Incident within 30 days of policy start.",
+    elif (ctx.incident_date - ctx.policy_start).days <= early:
+        add("EARLY_CLAIM", f"Incident within {early} days of policy start.",
             {"days_after_start": (ctx.incident_date - ctx.policy_start).days})
-    if (ctx.reported_date - ctx.incident_date).days > 30:
-        add("LATE_REPORTING", "Claim reported more than 30 days after incident.",
+    if (ctx.reported_date - ctx.incident_date).days > late:
+        add("LATE_REPORTING", f"Claim reported more than {late} days after incident.",
             {"days": (ctx.reported_date - ctx.incident_date).days})
     if ctx.claimed_amount > ctx.sum_insured:
         add("OVER_SUM_INSURED", "Claimed amount exceeds sum insured.",
             {"claimed": ctx.claimed_amount, "sum_insured": ctx.sum_insured})
 
-    missing = REQUIRED_DOCS.get(ctx.claim_type, set()) - ctx.doc_types
+    missing = set(cfg["required_docs"].get(ctx.claim_type, [])) - ctx.doc_types
     if missing:
         add("MISSING_DOCUMENT", "Required documents missing.", {"missing": sorted(missing)})
 
+    tol = prm["amount_tolerance_pct"]
     bill_total = sum(float(e["amount"]) for e in ctx.extractions
                      if e.get("document_type") in ("INVOICE", "MEDICAL_BILL") and e.get("amount") is not None)
-    if bill_total and abs(bill_total - ctx.claimed_amount) / ctx.claimed_amount > AMOUNT_TOLERANCE:
-        add("AMOUNT_MISMATCH", "Invoice/bill total differs from claimed amount by more than 10%.",
+    if bill_total and abs(bill_total - ctx.claimed_amount) / ctx.claimed_amount > tol / 100:
+        add("AMOUNT_MISMATCH", f"Invoice/bill total differs from claimed amount by more than {tol:g}%.",
             {"bill_total": round(bill_total, 2), "claimed": ctx.claimed_amount})
 
     seen = set()
@@ -189,17 +217,20 @@ def evaluate(ctx: ClaimContext) -> list[RuleHit]:
             add("SHARED_VEHICLE", "Same vehicle appears on a claim by a different claimant.",
                 {"identifier": ident, "other_claims": sorted(o["claim_number"] for o in others)})
             break
+    window, min_others = prm["cluster_window_days"], prm["cluster_min_others"]
     for ident, others in ctx.links.items():
         if not ident.startswith("PROVIDER:"):
             continue
-        near = [o for o in others if abs((o["incident_date"] - ctx.incident_date).days) <= CLUSTER_WINDOW_DAYS]
-        if len(near) >= 2:
-            add("PROVIDER_CLUSTER", f"Provider handled {len(near)} other claims within {CLUSTER_WINDOW_DAYS} days.",
+        near = [o for o in others if abs((o["incident_date"] - ctx.incident_date).days) <= window]
+        if len(near) >= min_others:
+            add("PROVIDER_CLUSTER", f"Provider handled {len(near)} other claims within {window} days.",
                 {"identifier": ident, "other_claims": sorted(o["claim_number"] for o in near)})
             break
     return hits
 
 
-def score(hits: list[RuleHit]) -> tuple[int, str]:
-    s = min(100, sum(WEIGHTS[h.severity] for h in hits))
-    return s, "LOW" if s < 20 else "MEDIUM" if s < 40 else "HIGH"
+def score(hits: list[RuleHit], cfg: dict | None = None) -> tuple[int, str]:
+    cfg = cfg or DEFAULT_SETTINGS
+    weights = cfg["weights"]
+    s = min(100, sum(weights[h.severity] for h in hits))
+    return s, "LOW" if s < cfg["review_from"] else "MEDIUM" if s < cfg["high_from"] else "HIGH"

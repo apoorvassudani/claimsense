@@ -15,6 +15,7 @@ export default function ClaimDetail() {
   const { can } = useAuth();
   const runs = useApi(() => (can("monitor") ? api.runs({ claim_id: id, limit: 30 }) : Promise.resolve([])), [id]);
   const summary = useApi(() => api.summary(id), [id]);
+  const health = useApi(() => api.health(), []);
   const index = useClaimsIndex();
   const [verifying, setVerifying] = useState(false);
   const [result, setResult] = useState(null);
@@ -142,6 +143,7 @@ export default function ClaimDetail() {
             )}
           </div>}
           <ReviewPanel claim={c} onSaved={() => { claim.reload(true); index.reload(true); }} />
+          {can("decide") && c.risk_level && health.data?.email && <EmailSummary claimId={c.claim_id} />}
         </aside>
       </div>
     </>
@@ -349,10 +351,44 @@ function RiskPanel({ claim }) {
       <div className="scale" role="img" aria-label={`Risk score ${claim.risk_score} out of 100`}>
         <span className="marker" style={{ left: `${Math.min(claim.risk_score, 100)}%` }} />
       </div>
-      <div className="scale-labels"><span>0</span><span>Review from 20</span><span>100</span></div>
+      <div className="scale-labels"><span>0</span><span>Review from {claim.scoring?.review_from ?? 20}</span><span>100</span></div>
       <p className="small muted" style={{ marginTop: 10 }}>
-        High findings add 40, medium 20, low 5. Medium and high claims go to a reviewer.
+        High findings add {claim.scoring?.weights?.HIGH ?? 40}, medium {claim.scoring?.weights?.MEDIUM ?? 20}, low{" "}
+        {claim.scoring?.weights?.LOW ?? 5}. Medium and high claims go to a reviewer.
       </p>
+      {claim.rule_set_version && (
+        <p className="small" style={{ marginTop: 6 }}>Scored under <strong>rule set v{claim.rule_set_version}</strong>.</p>
+      )}
+    </div>
+  );
+}
+
+function EmailSummary({ claimId }) {
+  const [to, setTo] = useState("");
+  const [state, setState] = useState({ busy: false, sent: null, error: null });
+
+  async function send(e) {
+    e.preventDefault();
+    setState({ busy: true, sent: null, error: null });
+    try {
+      const r = await api.emailSummary(claimId, to);
+      setState({ busy: false, sent: r.to, error: null });
+      setTo("");
+    } catch (err) { setState({ busy: false, sent: null, error: err }); }
+  }
+
+  return (
+    <div className="panel panel-pad">
+      <h2 style={{ marginBottom: 6 }}>Email this summary</h2>
+      <p className="small muted" style={{ marginBottom: 10 }}>Sends the risk score, red flags, policy clauses and the AI
+        briefing, with a link to this claim.</p>
+      <form onSubmit={send} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <input type="email" required placeholder="name@company.com" value={to} onChange={(e) => setTo(e.target.value)}
+               style={{ flex: "1 1 180px" }} aria-label="Email address" />
+        <button className="btn primary" disabled={state.busy}>{state.busy ? "Sending…" : "Send"}</button>
+      </form>
+      {state.sent && <p className="small" style={{ marginTop: 8 }}>Sent to <b>{state.sent}</b>.</p>}
+      {state.error && <div style={{ marginTop: 8 }}><ErrorState error={state.error} /></div>}
     </div>
   );
 }

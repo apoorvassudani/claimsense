@@ -42,6 +42,7 @@ class DocumentOut(ORM):
     filename: str
     sha256: str
     ocr_engine: str | None = None
+    type_source: str | None = None
     uploaded_at: datetime
 
 
@@ -69,12 +70,14 @@ class ClaimOut(ORM):
     status: str
     risk_score: int | None
     risk_level: str | None
+    rule_set_version: int | None = None
     rule_codes: list[str] = []
     policy: PolicyOut
 
 
 class ClaimDetail(ClaimOut):
     description: str
+    scoring: dict | None = None   # points and thresholds of the rule set that scored this claim
     documents: list[DocumentOut]
     findings: list[FindingOut]
 

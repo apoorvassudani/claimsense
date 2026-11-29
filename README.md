@@ -11,6 +11,12 @@ against what search returned; a briefing that cites anything else is withheld. E
 
 **The AI reads and explains; it never scores or decides.** Risk scores come from rules, decisions from reviewers.
 
+**Email features.** Staff sign in with their email address; reviewers and admins confirm each sign-in with a 6-digit
+code sent by email (two-factor). Admins invite staff by email (temporary password, changed on first sign-in).
+Reviewers can email a claim's result (flags, policy clauses, AI briefing) to any address; reviewers are alerted when a
+claim newly needs review, and admins when the AI monitoring alerts fire. Every email is logged (never codes or
+passwords). Gmail SMTP with an App Password; `python -m app.email_test you@example.com` checks delivery.
+
 **Sign-in and roles.** Every API route needs a signed-in user (signed JWT, 8-hour expiry; salted PBKDF2 password
 hashes; 5 failed attempts lock an account for 5 minutes). Intake staff create claims, upload and verify; claims
 reviewers also record decisions and see the fraud graph and monitoring; admins can do everything. Decisions and the
@@ -130,7 +136,10 @@ Demo failures: set `SIMULATE_FAILURE=timeout|quota|malformed|slow` and restart t
 | GET | /documents/{id} | document text |
 | GET / POST | /claims/{id}/reviews | reviewer decisions / record clear, escalate or request info + AI rating |
 | GET | /graph/claims/{id} | 2-hop relationship graph + shared identifiers |
-| POST | /auth/login | sign in; returns a token (send as `Authorization: Bearer ...`) |
+| POST | /auth/login | sign in with email + password; returns a token, or a two-factor challenge |
+| POST | /auth/verify-code · /auth/change-password | finish two-factor sign-in · set a new password |
+| GET · POST · PATCH | /admin/users · GET /admin/emails | manage staff (invitations) · email log (admin) |
+| POST | /claims/{id}/email | email a claim's verification result (reviewer) |
 | GET | /auth/me | the signed-in user and role |
 | GET | /claims/{id}/summary | AI reviewer briefing (RAG) with citations and suggested checks |
 | GET | /policy/search | search the policy wording (RAG knowledge base) |

@@ -53,7 +53,7 @@ async function request(path, { method = "GET", body, form } = {}) {
       data = text;
     }
   }
-  if (res.status === 401 && path !== "/auth/login") {
+  if (res.status === 401 && !path.startsWith("/auth/login") && !path.startsWith("/auth/verify-code")) {
     auth.clear();
     window.dispatchEvent(new Event("claimsense:signed-out"));  // back to the sign-in screen
   }
@@ -69,7 +69,16 @@ async function request(path, { method = "GET", body, form } = {}) {
 
 export const api = {
   login: (username, password) => request("/auth/login", { method: "POST", body: { username, password } }),
+  verifyCode: (challenge_id, code) => request("/auth/verify-code", { method: "POST", body: { challenge_id, code } }),
+  changePassword: (current_password, new_password) =>
+    request("/auth/change-password", { method: "POST", body: { current_password, new_password } }),
   me: () => request("/auth/me"),
+  users: () => request("/admin/users"),
+  createUser: (body) => request("/admin/users", { method: "POST", body }),
+  updateUser: (id, body) => request(`/admin/users/${id}`, { method: "PATCH", body }),
+  emailLog: () => request("/admin/emails?limit=25"),
+  emailSettings: () => request("/admin/settings"),
+  emailSummary: (id, to) => request(`/claims/${id}/email`, { method: "POST", body: { to } }),
   health: () => request("/health"),
   claims: (params) => request(`/claims${qs(params)}`),
   claim: (id) => request(`/claims/${id}`),
@@ -92,7 +101,15 @@ export const api = {
   runs: (params) => request(`/observability/runs${qs(params)}`),
   run: (id) => request(`/observability/runs/${id}`),
   trace: (id) => request(`/observability/traces/${id}`),
-  metrics: () => request("/observability/metrics"),
+  metrics: (params) => request(`/observability/metrics${qs(params)}`),
+  simulation: () => request("/admin/simulation"),
+  rules: () => request("/admin/rules"),
+  saveRules: (settings, note) => request("/admin/rules", { method: "POST", body: { settings, note } }),
+  activateRules: (version) => request(`/admin/rules/${version}/activate`, { method: "POST" }),
+  reverify: () => request("/admin/rules/reverify", { method: "POST" }),
+  reverifyStatus: () => request("/admin/rules/reverify"),
+  resetPassword: (id) => request(`/admin/users/${id}/reset-password`, { method: "POST" }),
+  setSimulation: (mode) => request("/admin/simulation", { method: "PUT", body: { mode } }),
 };
 
 /** Load data from the API with loading/error state. `deps` re-run the request when they change. */

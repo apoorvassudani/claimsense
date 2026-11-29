@@ -3,12 +3,14 @@ One trace ID covers the whole request."""
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..models import Claim, Claimant, Document, Extraction, Finding, Policy, TraceEvent
 from ..observability import StageRecorder, current_trace_id, log_event, tracer
 from . import policy_rag
 from .extraction import extract_document
 from .graph import build_claim_graph, linked_claims, norm
 from .reviewer_summary import summarize_claim
+from . import notify, rule_config
 from .rules import ClaimContext, _code, evaluate, score
 
 
@@ -21,10 +23,11 @@ def _valid_extractions(db: Session, claim: Claim) -> list[Extraction]:
     return [e for d in claim.documents if (e := _latest_valid(db, d.document_id))]
 
 
-def process_claim(db: Session, claim: Claim, summarize: bool = True) -> dict:
+def process_claim(db: Session, claim: Claim, summarize: bool = True, notify_alerts: bool = True) -> dict:
     with tracer.start_as_current_span("claim.process") as span:
         span.set_attribute("claimsense.claim_id", claim.claim_id)
         trace_id = current_trace_id()
+        status_before = claim.status
         runs = []
         for doc in claim.documents:
             if _latest_valid(db, doc.document_id) is None:
@@ -67,7 +70,8 @@ def process_claim(db: Session, claim: Claim, summarize: bool = True) -> dict:
                 claimant_code=claim.claimant.claimant_code, links=links,
                 known_policies={_code(p) for p in db.scalars(select(Policy.policy_number))},
                 known_people=list(db.scalars(select(Claimant.full_name))))
-            hits = evaluate(ctx)
+            rule_set = rule_config.active(db)
+            hits = evaluate(ctx, rule_set.settings)
         rag_mode, rag_error, clauses_by_rule = "none", None, {}
         if hits:
             try:
@@ -85,7 +89,8 @@ def process_claim(db: Session, claim: Claim, summarize: bool = True) -> dict:
             for h in hits:
                 claim.findings.append(Finding(rule_code=h.rule_code, severity=h.severity,
                                               message=h.message, evidence=h.evidence))
-            claim.risk_score, claim.risk_level = score(hits)
+            claim.risk_score, claim.risk_level = score(hits, rule_set.settings)
+            claim.rule_set_version = rule_set.version
             claim.status = "VALIDATED" if claim.risk_level == "LOW" else "NEEDS_REVIEW"
         for ev in rec.events:
             db.add(TraceEvent(**ev))
@@ -96,6 +101,13 @@ def process_claim(db: Session, claim: Claim, summarize: bool = True) -> dict:
             summary_run = summarize_claim(db, claim, finding_dicts, clauses_by_rule, trace_id)
             if summary_run:
                 runs.append(summary_run)
+        try:  # emails are best effort and never affect the claim
+            if notify_alerts and claim.status == "NEEDS_REVIEW" and status_before != "NEEDS_REVIEW":
+                notify.review_alert(db, claim)
+            if any(r.status == "FAILED" or (r.latency_ms or 0) > settings.slow_call_ms for r in runs):
+                notify.ai_alert_check(db)
+        except Exception as exc:
+            log_event("notify_error", error=type(exc).__name__)
         log_event("claim_processed", trace_id=trace_id, claim_id=claim.claim_id, risk_score=claim.risk_score,
                   risk_level=claim.risk_level, findings=len(hits), failed_runs=sum(r.status == "FAILED" for r in runs),
                   retrieval_mode=rag_mode, retrieval_error=rag_error)

@@ -148,6 +148,7 @@ def pick_live(data: dict, limit: int | None) -> set[str]:
 
 
 def main(argv: list[str]):
+    settings.email_alerts = False  # bulk processing: no alert emails
     live = "--live" in argv
     limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else None
     configured = settings.llm_provider

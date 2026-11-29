@@ -16,6 +16,7 @@ from ..observability import StageRecorder, log_event
 from . import llm
 
 PROMPT_VERSION = "extract-v3"
+DOC_TYPES_AI = ("CLAIM_FORM", "INVOICE", "POLICE_REPORT", "MEDICAL_BILL")
 MAX_CHARS = 6000
 
 # v2: defines what each date means per document type. v1 left this open, so the model returned null for
@@ -107,6 +108,9 @@ def extract_document(db: Session, claim: Claim, doc: Document, trace_id: str) ->
             result = llm.complete_json(SYSTEM_PROMPT, user_prompt, text)
         with rec.stage("output.validation"):
             fields = parse_fields(result.text)
+            ai_type = getattr(fields, "document_type", None)
+            if doc.type_source == "AUTO" and ai_type in DOC_TYPES_AI and ai_type != doc.doc_type:
+                doc.doc_type, doc.type_source = ai_type, "AI"   # the AI's reading corrects the keyword guess
         with rec.stage("db.save_extraction"):
             db.add(Extraction(document_id=doc.document_id, run_id=run.run_id,
                               fields=fields.model_dump(mode="json"), is_valid=True))

@@ -68,6 +68,7 @@ class Claim(Base):
     status: Mapped[str] = mapped_column(String(20), default="SUBMITTED")
     risk_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     risk_level: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    rule_set_version: Mapped[int | None] = mapped_column(Integer, nullable=True)  # which rule set scored it
     created_at: Mapped[datetime] = mapped_column(TS, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(TS, default=utcnow, onupdate=utcnow)
 
@@ -102,6 +103,8 @@ class Document(Base):
     sha256: Mapped[str] = mapped_column(String(64), index=True)
     text_content: Mapped[str] = mapped_column(Text)
     ocr_engine: Mapped[str | None] = mapped_column(String(80), nullable=True)  # set when read from a scan
+    # Who set doc_type: USER (chosen at upload), AUTO (detected from the text), AI (corrected by the AI's reading)
+    type_source: Mapped[str | None] = mapped_column(String(10), nullable=True)
     uploaded_at: Mapped[datetime] = mapped_column(TS, default=utcnow)
 
     claim: Mapped[Claim] = relationship(back_populates="documents")
@@ -158,10 +161,58 @@ class User(Base):
     __table_args__ = (CheckConstraint("role IN ('INTAKE','REVIEWER','ADMIN')", name="ck_user_role"),)
     user_id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    email: Mapped[str | None] = mapped_column(String(200), nullable=True)  # login name; unique (see migrations)
     full_name: Mapped[str] = mapped_column(String(100))
     role: Mapped[str] = mapped_column(String(10))
     password_hash: Mapped[str] = mapped_column(String(200))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(TS, default=utcnow)
+
+
+class RuleSet(Base):
+    """A version of the rule settings. Exactly one is active; claims record the version that scored them."""
+    __tablename__ = "rule_sets"
+    version: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    settings: Mapped[dict] = mapped_column(JSON)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    changes: Mapped[list] = mapped_column(JSON, default=list)   # human-readable differences from the previous one
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_by: Mapped[str] = mapped_column(String(20), default="system")
+    created_at: Mapped[datetime] = mapped_column(TS, default=utcnow)
+
+
+class AppSetting(Base):
+    """Runtime settings an admin can change without a restart (e.g. failure simulation for demos)."""
+    __tablename__ = "app_settings"
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[str] = mapped_column(String(200), default="")
+    updated_by: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(TS, default=utcnow, onupdate=utcnow)
+
+
+class LoginChallenge(Base):
+    """A pending two-factor sign-in: a 6-digit code was emailed; only its hash is stored."""
+    __tablename__ = "login_challenges"
+    challenge_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.user_id"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(TS)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    used: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(TS, default=utcnow)
+
+
+class EmailEvent(Base):
+    """Every email ClaimSense tries to send (never its secret contents such as codes or passwords)."""
+    __tablename__ = "email_events"
+    email_id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(30))       # TWO_FACTOR, INVITE, CLAIM_SUMMARY, REVIEW_ALERT, AI_ALERT
+    recipient: Mapped[str] = mapped_column(String(200))
+    subject: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(10))     # SENT or FAILED
+    error_type: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    actor_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(TS, default=utcnow)
 
 

@@ -6,7 +6,8 @@ import { errorText, fmtTime, ms } from "../format.js";
 import { Empty, ErrorState, Loading } from "../components/States.jsx";
 import { useClaimsIndex } from "../claimsIndex.jsx";
 
-const WINDOWS = { "": "All time", 1: "Last hour", 24: "Last 24 hours", 168: "Last 7 days" };
+const WINDOWS = { "": "All time", 1: "Last hour", 24: "Last 24 hours", 168: "Last 7 days", 720: "Last 30 days" };
+const TASKS = { "": "All AI tasks", EXTRACTION: "Read document", SUMMARY: "Reviewer briefing", OCR: "Read scan (OCR)" };
 
 export default function Monitoring() {
   const navigate = useNavigate();
@@ -15,10 +16,14 @@ export default function Monitoring() {
   const status = params.get("status") || "";
   const model = params.get("model") || "";
   const hours = params.get("hours") || "";
+  const task = params.get("task") || "";
+  const live = params.get("live") || "auto";               // auto: hide offline/seed runs when real AI runs exist
+  const scope = { model, hours, task, exclude_offline: live };
+  const key = [model, hours, task, live];
   const [auto, setAuto] = useState(true);
-  const metrics = useApi(() => api.metrics(), [], { refreshMs: auto ? 15000 : 0 });
-  const runs = useApi(() => api.runs({ status, model, hours, limit: 100 }), [status, model, hours], { refreshMs: auto ? 15000 : 0 });
-  const recent = useApi(() => api.runs({ limit: 40 }), [], { refreshMs: auto ? 15000 : 0 });
+  const metrics = useApi(() => api.metrics(scope), key, { refreshMs: auto ? 15000 : 0 });
+  const runs = useApi(() => api.runs({ ...scope, status, limit: 100 }), [...key, status], { refreshMs: auto ? 15000 : 0 });
+  const recent = useApi(() => api.runs({ ...scope, limit: 40 }), key, { refreshMs: auto ? 15000 : 0 });
 
   const setFilter = (k, v) => {
     const next = new URLSearchParams(params);
@@ -44,6 +49,24 @@ export default function Monitoring() {
         <label className="inline-choice small"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />Refresh every 15 seconds</label>
       </div>
 
+      <div className="toolbar scope-bar" aria-label="What the numbers include">
+        <select aria-label="Time window" value={hours} onChange={(e) => setFilter("hours", e.target.value)}>
+          {Object.entries(WINDOWS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        <select aria-label="Filter by model" value={model} onChange={(e) => setFilter("model", e.target.value)}>
+          <option value="">All models</option>
+          {(m.all_models || []).map((k) => <option key={k} value={k}>{k}</option>)}
+        </select>
+        <select aria-label="Filter by AI task" value={task} onChange={(e) => setFilter("task", e.target.value)}>
+          {Object.entries(TASKS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        <label className="inline-choice small">
+          <input type="checkbox" checked={live === "1" ? true : live === "0" ? false : m.scope.offline_excluded}
+                 onChange={(e) => setFilter("live", e.target.checked ? "1" : "0")} />
+          Live AI only (hide offline/seed runs)
+        </label>
+      </div>
+
       {m.alerts.map((a) => (
         <div key={a.code} className="notice error" role="alert">
           <strong>{a.code === "HIGH_FAILURE_RATE" ? "Many AI calls are failing. " : "Slow AI calls. "}</strong>
@@ -67,7 +90,7 @@ export default function Monitoring() {
 
       <div className="two-col">
         <div className="panel panel-pad">
-          <h2 style={{ marginBottom: 4 }}>Latest 40 AI calls</h2>
+          <h2 style={{ marginBottom: 4 }}>Latest {Math.min(40, chart.length)} AI calls</h2>
           <p className="small muted" style={{ marginBottom: 10 }}>Bar height is the time taken. Red bars failed. Select a bar to open its trace.</p>
           <div style={{ height: 220 }}>
             <ResponsiveContainer>
@@ -110,13 +133,7 @@ export default function Monitoring() {
               <button key={v} aria-pressed={status === v} onClick={() => setFilter("status", v)}>{l}</button>
             ))}
           </div>
-          <select aria-label="Filter by model" value={model} onChange={(e) => setFilter("model", e.target.value)}>
-            <option value="">All models</option>
-            {Object.keys(m.by_model).map((k) => <option key={k} value={k}>{k}</option>)}
-          </select>
-          <select aria-label="Time window" value={hours} onChange={(e) => setFilter("hours", e.target.value)}>
-            {Object.entries(WINDOWS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
+          <span className="small muted">Time, model and task filters at the top apply here too.</span>
         </div>
         {runs.error && <ErrorState error={runs.error} onRetry={runs.reload} />}
         {!runs.data && !runs.error && <Loading label="Loading AI calls…" />}
