@@ -90,10 +90,14 @@ def test_PIG_05_cannot_be_switched_off_by_rule_settings(client):
 
 # PIG-06 No false alarms ----------------------------------------------------------------------------------------
 def test_PIG_06_no_detections_on_development_documents():
+    """All 213 answer-key documents are present and clean; any extra file in the folder must be clean too."""
+    import json
     from app.services.guardrails import scan
-    docs = sorted(DATA.glob("*.txt"))
-    assert len(docs) == 213
-    flagged = [d.name for d in docs if scan(d.read_text(encoding="utf-8"))]
+    truth = json.loads((DATA.parent / "ground_truth.json").read_text(encoding="utf-8"))
+    expected = {d["filename"] for c in truth["claims"] for d in c["documents"]}
+    present = {p.name for p in DATA.glob("*.txt")}
+    assert len(expected) == 213 and expected <= present
+    flagged = [n for n in sorted(present) if scan((DATA / n).read_text(encoding="utf-8"))]
     assert flagged == []
 
 

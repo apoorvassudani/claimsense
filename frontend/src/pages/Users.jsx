@@ -44,8 +44,9 @@ export default function Users() {
     <>
       <div className="page-head"><div>
         <h1>Users</h1>
-        <p className="sub">Add staff by email. They receive an invitation with a temporary password, choose their own on
-          first sign-in, and reviewers and admins confirm each sign-in with an emailed code.</p>
+        <p className="sub">{cfg.data?.email_enabled
+          ? "Add staff by email. They receive an invitation with a temporary password, choose their own on first sign-in, and reviewers and admins confirm each sign-in with an emailed code."
+          : "Add staff and choose their role. A temporary password is shown once for you to pass on; they choose their own at first sign-in. Every change is audited."}</p>
       </div></div>
 
       {cfg.data && (
@@ -71,15 +72,17 @@ export default function Users() {
               <option value="ADMIN">Admin</option>
             </select>
           </label>
-          <button className="btn primary" disabled={busy}>{busy ? "Adding…" : "Add and send invitation"}</button>
+          <button className="btn primary" disabled={busy}>
+            {busy ? "Adding…" : cfg.data?.email_enabled ? "Add and send invitation" : "Add user"}
+          </button>
         </form>
         {error && <div style={{ marginTop: 10 }}><ErrorState error={error} /></div>}
         {result && (
           <div className="panel panel-pad" style={{ marginTop: 10 }}>
             {result.invitation_sent
               ? <>{result.reset ? "New temporary password" : "Invitation"} emailed to <b>{result.email}</b>.</>
-              : <>Email isn't available, so share this temporary password with <b>{result.email}</b> yourself (shown
-                  once): <code>{result.temporary_password}</code></>}
+              : <>Share this temporary password with <b>{result.email}</b> (shown once; they'll choose their own at
+                  first sign-in): <code>{result.temporary_password}</code></>}
           </div>
         )}
       </section>
@@ -107,7 +110,7 @@ export default function Users() {
         )}
       </section>
 
-      <section className="section">
+      {cfg.data?.email_enabled && <section className="section">
         <h2>Recent emails</h2>
         {emails.loading ? <Loading /> : emails.error ? <ErrorState error={emails.error} /> : !emails.data.length
           ? <p className="small muted">No emails yet.</p> : (
@@ -123,7 +126,7 @@ export default function Users() {
             </tbody>
           </table></div>
         )}
-      </section>
+      </section>}
     </>
   );
 }
