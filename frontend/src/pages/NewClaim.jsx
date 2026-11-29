@@ -191,15 +191,13 @@ export default function NewClaim() {
             <button className="btn" disabled={!file || busy}>{busy && step === 2 ? "Uploading…" : "Upload"}</button>
           </form>
           </>}
-          <p className="small muted" style={{ marginTop: 8 }}>
-            For a demo, use the synthetic files in <span className="code">data/sample_documents</span>.
-          </p>
 
           {docs.length > 0 && (
             <table className="kv" style={{ marginTop: 16 }}><tbody>
               {docs.map((d) => (
                 <tr key={d.document_id}>
-                  <td>{DOC_TYPES[d.doc_type]}{d.type_source === "AUTO" && <span className="small muted"> · detected</span>}</td>
+                  <td>{DOC_TYPES[d.doc_type]}{d.type_source === "AUTO" && <span className="small muted"> · detected</span>}
+                    {d.suspicious && <span className="small" style={{ color: "var(--high)" }}> · flagged: tries to instruct the AI</span>}</td>
                   <td>{d.filename}</td>
                 </tr>
               ))}

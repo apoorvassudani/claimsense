@@ -59,6 +59,9 @@ def build_prompt(claim: Claim, findings: list[dict], clauses_by_rule: dict[str, 
              "Rule findings:"]
     for f in findings:
         ev = {k: v for k, v in f["evidence"].items() if k != "policy_clause"}
+        if f["rule_code"] == "SUSPICIOUS_CONTENT":  # PIG-04: suspicious text never enters a prompt
+            ev = {"documents": ev.get("documents") or [ev.get("document")], "categories": ev.get("categories"),
+                  "excerpt": "[withheld from the AI]"}
         lines.append(f"- {f['rule_code']} ({f['severity']}): {f['message']} Evidence: {json.dumps(ev, default=str)}")
     lines += ["", "Policy clauses retrieved for these findings:"]
     seen = set()

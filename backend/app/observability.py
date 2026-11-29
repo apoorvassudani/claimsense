@@ -54,6 +54,7 @@ class StageRecorder:
         self.trace_id = trace_id
         self.run_id = run_id
         self.events: list[dict] = []
+        self.outcome: str | None = None   # a stage may set e.g. "BLOCKED" (a guardrail stopped it on purpose)
 
     @contextmanager
     def stage(self, name: str):
@@ -71,6 +72,9 @@ class StageRecorder:
                 span.set_status(Status(StatusCode.ERROR, category))
                 raise
             finally:
+                if self.outcome and status == "OK":
+                    status, category = self.outcome, self.outcome.lower()
+                self.outcome = None
                 ms = int((perf_counter() - t0) * 1000)
                 self.events.append(dict(trace_id=self.trace_id, run_id=self.run_id, span_name=name,
                                         started_at=started, duration_ms=ms, status=status,

@@ -20,6 +20,11 @@ SEVERITY = {
 }
 # Advisory: shown to the reviewer, but on its own never sends a claim to review (LOW = 5 points).
 ADVISORY = {"SCAN_UNCLEAR"}
+# Safety guards: always on, fixed severity, not part of the configurable rule set (spec PIG-05).
+GUARDS = {"SUSPICIOUS_CONTENT": "HIGH"}
+GUARD_WORDS = {"override": "override its instructions", "ai_address": "address the AI directly",
+               "roleplay": "change the AI's role", "prompt_leak": "reveal the AI's instructions",
+               "decision": "steer the decision", "role_marker": "fake a chat message"}
 NEAR_MATCH = 0.8  # similarity above which a scanned value is "one or two characters off"
 REQUIRED_DOCS = {"MOTOR": {"CLAIM_FORM", "INVOICE", "POLICE_REPORT"},
                  "HEALTH": {"CLAIM_FORM", "MEDICAL_BILL"},
@@ -68,6 +73,8 @@ class ClaimContext:
     # Registers used to tell a scan misread from a genuine mismatch (see _scan_misread_*).
     known_policies: set[str] = field(default_factory=set)   # normalised policy numbers on record
     known_people: list[str] = field(default_factory=list)   # claimant names on record
+    # Documents the prompt-injection guard kept away from the AI: [{"document", "categories", "excerpt"}]
+    injections: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -134,10 +141,21 @@ def evaluate(ctx: ClaimContext, cfg: dict | None = None) -> list[RuleHit]:
     hits: list[RuleHit] = []
 
     def add(code, msg, ev=None):
-        if code in ADVISORY:
+        if code in GUARDS:
+            hits.append(RuleHit(code, GUARDS[code], msg, ev or {}))
+        elif code in ADVISORY:
             hits.append(RuleHit(code, SEVERITY[code], msg, ev or {}))
         elif rules.get(code, {}).get("enabled", True):
             hits.append(RuleHit(code, rules.get(code, {}).get("severity", SEVERITY[code]), msg, ev or {}))
+
+    if ctx.injections:  # PIG-02: a document tried to instruct the AI; it was not sent to the model (PIG-03)
+        first = ctx.injections[0]
+        names = [i["document"] for i in ctx.injections]
+        cats = sorted({c for i in ctx.injections for c in i["categories"]})
+        add("SUSPICIOUS_CONTENT", f"{first['document']} contains text that tries to instruct the AI "
+            f"({', '.join(GUARD_WORDS.get(c, c) for c in cats)}). It was not sent to the AI: check it manually.",
+            {"document": first["document"], **({"documents": names} if len(names) > 1 else {}),
+             "categories": cats, "excerpt": first["excerpt"]})
 
     early, late = prm["early_claim_days"], prm["late_reporting_days"]
     if not (ctx.policy_start <= ctx.incident_date <= ctx.policy_end):

@@ -116,6 +116,14 @@ export default function Monitoring() {
               ))}
             </tbody></table>
           )}
+          <h3 className="small" style={{ margin: "16px 0 6px" }}>Guardrail</h3>
+          <p className="small" style={{ margin: 0 }}>
+            {m.guardrails?.blocked_documents
+              ? <><strong>{m.guardrails.blocked_documents}</strong> document{m.guardrails.blocked_documents === 1 ? "" : "s"} kept
+                  away from the AI (possible prompt injection) on {m.guardrails.flagged_claims} claim
+                  {m.guardrails.flagged_claims === 1 ? "" : "s"}.</>
+              : <span className="muted">No prompt-injection attempts detected.</span>}
+          </p>
           <h3 className="small" style={{ margin: "16px 0 6px" }}>By model</h3>
           <table className="kv"><tbody>
             {Object.entries(m.by_model).map(([k, v]) => (

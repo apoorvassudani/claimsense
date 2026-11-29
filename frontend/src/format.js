@@ -39,6 +39,7 @@ export const RULES = {
   AMOUNT_MISMATCH: "Claimed amount doesn't match the bills",
   NAME_MISMATCH: "Different name on a document",
   SCAN_UNCLEAR: "Scanned value may be misread (check the original)",
+  SUSPICIOUS_CONTENT: "Text that tries to instruct the AI",
   DATE_MISMATCH: "Different incident date on a document",
   SHARED_PHONE: "Phone shared with another claimant",
   PROVIDER_CLUSTER: "Provider with a burst of similar claims",
@@ -64,12 +65,13 @@ export const STAGES = {
   "citation.check": "Check every cited clause was retrieved",
   "db.save_summary": "Save reviewer briefing",
   "db.save_findings": "Save findings and risk score",
+  "guard.input": "Prompt-injection guard (document kept away from the AI)",
 };
 export const EVIDENCE_LABELS = {
   incident: "Incident", start: "Policy start", end: "Policy end", days_after_start: "Days after start",
   days: "Days", claimed: "Claimed", sum_insured: "Sum insured", missing: "Missing", bill_total: "Bills total",
   document: "On the document", claim: "On the claim", other_claims: "Other claims", identifier: "Shared item",
-  field: "Field",
+  field: "Field", categories: "What it tried to do", excerpt: "Suspicious text", documents: "All flagged documents",
 };
 export const ERRORS = {
   timeout: "The AI provider didn't answer in time",
@@ -81,4 +83,9 @@ export const ERRORS = {
   provider_error: "The AI provider returned an error",
   content_filter: "The AI provider blocked the request",
 };
-export const errorText = (code) => ERRORS[code] || (code ? `Error: ${code}` : "");
+export const GUARD_CATEGORIES = {
+  override: "override its instructions", ai_address: "address the AI directly", roleplay: "change the AI's role",
+  prompt_leak: "reveal the AI's instructions", decision: "steer the decision", role_marker: "fake a chat message",
+};
+export const errorText = (code) => (code === "blocked" ? "Blocked on purpose by the guardrail"
+  : ERRORS[code] || (code ? `Error: ${code}` : ""));

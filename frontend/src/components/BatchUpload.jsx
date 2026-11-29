@@ -37,7 +37,9 @@ export default function BatchUpload({ claimId, onUploaded, disabled }) {
       update(item.id, { status: "uploading" });
       try {
         const doc = await api.upload(claimId, "AUTO", item.file);
-        update(item.id, { status: "done", doc });
+        update(item.id, doc.suspicious
+          ? { status: "flagged", doc, message: "Contains text that tries to instruct the AI. It won't be sent to the AI; a reviewer will check it." }
+          : { status: "done", doc });
         onUploaded(doc);
       } catch (err) {
         update(item.id, { status: err.status === 409 ? "skipped" : "failed", message: err.message });
@@ -46,7 +48,8 @@ export default function BatchUpload({ claimId, onUploaded, disabled }) {
     setBusy(false);
   }
 
-  const label = { waiting: "Waiting", uploading: "Reading…", done: "Done", failed: "Failed", skipped: "Skipped" };
+  const label = { waiting: "Waiting", uploading: "Reading…", done: "Done", failed: "Failed", skipped: "Skipped",
+                  flagged: "Flagged" };
   return (
     <div>
       <div

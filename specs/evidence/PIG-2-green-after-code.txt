@@ -1,0 +1,15 @@
+# PIG tests AFTER implementation (expected: all pass)
+# Run: python -m pytest tests/test_prompt_injection_guard.py -v
+# Date: 2026-11-29
+
+tests/test_prompt_injection_guard.py::test_PIG_01_detects_each_category PASSED [ 10%]
+tests/test_prompt_injection_guard.py::test_PIG_01_ignores_normal_claim_wording PASSED [ 20%]
+tests/test_prompt_injection_guard.py::test_PIG_02_claim_is_flagged_high_for_review PASSED [ 30%]
+tests/test_prompt_injection_guard.py::test_PIG_03_flagged_document_never_reaches_the_model PASSED [ 40%]
+tests/test_prompt_injection_guard.py::test_PIG_04_suspicious_text_never_enters_a_prompt PASSED [ 50%]
+tests/test_prompt_injection_guard.py::test_PIG_05_cannot_be_switched_off_by_rule_settings PASSED [ 60%]
+tests/test_prompt_injection_guard.py::test_PIG_06_no_detections_on_development_documents PASSED [ 70%]
+tests/test_prompt_injection_guard.py::test_PIG_07_blocked_documents_are_counted_in_monitoring PASSED [ 80%]
+tests/test_prompt_injection_guard.py::test_PIG_08_upload_marks_suspicious_documents PASSED [ 90%]
+tests/test_prompt_injection_guard.py::test_PIG_09_clean_documents_on_the_same_claim_are_read PASSED [100%]
+============================== 10 passed in 2.16s ==============================

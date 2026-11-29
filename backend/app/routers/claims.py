@@ -16,7 +16,7 @@ from ..services import ocr
 from ..services.ingestion import IngestionError, NeedsOCR, extract_text
 from ..services.pipeline import process_claim
 from ..services.reviewer_summary import latest_summary
-from ..services import doc_classify, notify
+from ..services import doc_classify, guardrails, notify
 
 router = APIRouter(tags=["claims"])
 DOC_TYPES = {"CLAIM_FORM", "INVOICE", "POLICE_REPORT", "MEDICAL_BILL", "OTHER"}
@@ -135,6 +135,8 @@ def _ingest(db: Session, claim: Claim, filename: str, data: bytes, doc_type: str
                    text_content=text, ocr_engine=engine_used, type_source=source)
     db.add(doc)
     db.flush()
+    found = guardrails.scan(text)                      # PIG-08: tell the uploader straight away
+    doc.suspicious, doc.guard_categories = bool(found), guardrails.categories(found)
     if ocr_run:
         ocr_run.document_id = doc.document_id
     _audit(db, "document", doc.document_id, "UPLOAD", actor=actor)

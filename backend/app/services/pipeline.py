@@ -10,7 +10,7 @@ from . import policy_rag
 from .extraction import extract_document
 from .graph import build_claim_graph, linked_claims, norm
 from .reviewer_summary import summarize_claim
-from . import notify, rule_config
+from . import guardrails, notify, rule_config
 from .rules import ClaimContext, _code, evaluate, score
 
 
@@ -19,8 +19,9 @@ def _latest_valid(db: Session, document_id: int) -> Extraction | None:
                      .order_by(Extraction.extraction_id.desc()).limit(1))
 
 
-def _valid_extractions(db: Session, claim: Claim) -> list[Extraction]:
-    return [e for d in claim.documents if (e := _latest_valid(db, d.document_id))]
+def _valid_extractions(db: Session, claim: Claim, skip: set[int] = frozenset()) -> list[Extraction]:
+    """Latest valid extraction per document; documents the guard quarantined are left out (PIG-03)."""
+    return [e for d in claim.documents if d.document_id not in skip and (e := _latest_valid(db, d.document_id))]
 
 
 def process_claim(db: Session, claim: Claim, summarize: bool = True, notify_alerts: bool = True) -> dict:
@@ -29,14 +30,25 @@ def process_claim(db: Session, claim: Claim, summarize: bool = True, notify_aler
         trace_id = current_trace_id()
         status_before = claim.status
         runs = []
+        rec = StageRecorder(trace_id)
+        injections = []
         for doc in claim.documents:
+            found = guardrails.scan(doc.text_content)
+            if found:  # PIG-03: never send a document that tries to instruct the AI to the model
+                with rec.stage("guard.input"):
+                    rec.outcome = "BLOCKED"
+                    log_event("guard_blocked", trace_id=trace_id, claim_id=claim.claim_id,
+                              document_id=doc.document_id, categories=guardrails.categories(found))
+                injections.append({"document": doc.filename, "document_id": doc.document_id,
+                                   "categories": guardrails.categories(found), "excerpt": found[0].excerpt})
+                continue
             if _latest_valid(db, doc.document_id) is None:
                 runs.append(extract_document(db, claim, doc, trace_id))
         db.refresh(claim)
 
-        rec = StageRecorder(trace_id)
         with rec.stage("graph.build"):
-            exts = _valid_extractions(db, claim)
+            quarantined = {i["document_id"] for i in injections}
+            exts = _valid_extractions(db, claim, quarantined)
             build_claim_graph(db, claim, exts)
         with rec.stage("rules.evaluate"):
             fields = [dict(e.fields, _scanned=bool(e.document.ocr_engine)) for e in exts]
@@ -69,7 +81,8 @@ def process_claim(db: Session, claim: Claim, summarize: bool = True, notify_aler
                 duplicate_docs=sorted(set(dup_docs)), duplicate_invoices=sorted(dup_inv),
                 claimant_code=claim.claimant.claimant_code, links=links,
                 known_policies={_code(p) for p in db.scalars(select(Policy.policy_number))},
-                known_people=list(db.scalars(select(Claimant.full_name))))
+                known_people=list(db.scalars(select(Claimant.full_name))),
+                injections=[{k: v for k, v in i.items() if k != "document_id"} for i in injections])
             rule_set = rule_config.active(db)
             hits = evaluate(ctx, rule_set.settings)
         rag_mode, rag_error, clauses_by_rule = "none", None, {}

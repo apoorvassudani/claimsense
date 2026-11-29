@@ -3,7 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import { api, useApi } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import {
-  CLAIM_TYPES, DECISIONS, DOC_TYPES, EVIDENCE_LABELS, FIELDS, REQUIRED_DOCS, RULES, errorText, fmtDate, fmtTime, inr,
+  CLAIM_TYPES, DECISIONS, DOC_TYPES, EVIDENCE_LABELS, FIELDS, GUARD_CATEGORIES, REQUIRED_DOCS, RULES, errorText, fmtDate,
+  fmtTime, inr,
 } from "../format.js";
 import { RiskBadge, StatusChip } from "../components/Badges.jsx";
 import { Empty, ErrorState, Loading } from "../components/States.jsx";
@@ -182,6 +183,9 @@ function EvidenceValue({ k, v, byNumber }) {
   if (["claimed", "sum_insured", "bill_total"].includes(k)) return <span className="num">{inr(v)}</span>;
   if (["incident", "start", "end"].includes(k)) return fmtDate(v);
   if (k === "missing") return v.map((t) => DOC_TYPES[t] || t).join(", ");
+  if (k === "categories") return v.map((c) => GUARD_CATEGORIES[c] || c).join(", ");
+  if (k === "documents") return v.join(", ");
+  if (k === "excerpt") return <q>{v}</q>;
   if (k === "identifier") return v.replace(/^[A-Z]+:/, "");
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return fmtDate(v);
   return String(v);
@@ -197,7 +201,8 @@ function Finding({ f, byNumber }) {
         <p className="small" style={{ color: "var(--ink-2)", marginTop: 2 }}>{f.message}</p>
         <div className="evidence">
           {Object.entries(f.evidence || {}).filter(([k]) => k !== "policy_clause").map(([k, v]) => (
-            <span key={k}><b>{EVIDENCE_LABELS[k] || k}</b><EvidenceValue k={k} v={v} byNumber={byNumber} /></span>
+            <span key={k}><b>{f.rule_code === "SUSPICIOUS_CONTENT" && k === "document" ? "Document" : (EVIDENCE_LABELS[k] || k)}</b>
+              <EvidenceValue k={k} v={v} byNumber={byNumber} /></span>
           ))}
         </div>
         {f.evidence?.policy_clause && <PolicyClause c={f.evidence.policy_clause} />}

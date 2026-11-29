@@ -44,6 +44,8 @@ class DocumentOut(ORM):
     ocr_engine: str | None = None
     type_source: str | None = None
     uploaded_at: datetime
+    suspicious: bool = False             # set at upload by the prompt-injection guard
+    guard_categories: list[str] = []
 
 
 class FindingOut(ORM):

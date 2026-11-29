@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import get_db
-from ..models import AIRun, Review, TraceEvent
+from ..models import AIRun, Finding, Review, TraceEvent
 from ..schemas import RunOut, TraceEventOut
 
 router = APIRouter(prefix="/observability", tags=["observability"])
@@ -61,6 +61,13 @@ def list_runs(status: str | None = None, model: str | None = None, hours: int | 
     return db.scalars(q).all()
 
 
+def _guardrails(db: Session) -> dict:
+    """Documents the prompt-injection guard currently keeps away from the AI (spec PIG-07)."""
+    flagged = db.scalars(select(Finding).where(Finding.rule_code == "SUSPICIOUS_CONTENT")).all()
+    docs = sum(len((f.evidence or {}).get("documents") or [1]) for f in flagged)  # one document unless several listed
+    return {"blocked_documents": docs, "flagged_claims": len(flagged)}
+
+
 @router.get("/metrics")
 def metrics(model: str | None = None, hours: int | None = None, task: str | None = None,
             exclude_offline: str = "auto", db: Session = Depends(get_db)):
@@ -99,7 +106,8 @@ def metrics(model: str | None = None, hours: int | None = None, task: str | None
             "scope": {"model": model, "hours": hours, "task": task,
                       "offline_excluded": _offline_excluded(db, exclude_offline)},
             "all_models": sorted(db.scalars(select(AIRun.model_id).distinct())),
-            "has_live_runs": _has_live_runs(db), "simulation": settings.simulate_failure or None}
+            "has_live_runs": _has_live_runs(db), "simulation": settings.simulate_failure or None,
+            "guardrails": _guardrails(db)}
 
 
 @router.get("/runs/{run_id}")
